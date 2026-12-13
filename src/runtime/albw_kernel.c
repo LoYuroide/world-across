@@ -215,6 +215,7 @@ static const uint16_t dsp_region_addr[15] = {
 
 static albw_handle handles[ALBW_MAX_HANDLES];
 static uint32_t heap_next = ALBW_HEAP_BASE;
+static uint32_t heap_top = ALBW_HEAP_BASE;       // the furthest heap address ever committed, for F9
 static uint32_t linear_next = ALBW_LINEAR_BASE;
 static unsigned long svc_count;
 static const char *rom_path;
@@ -645,8 +646,8 @@ static void dump_memory_if_asked(void) {
     struct { const char *name; uint32_t from, to; } part[3] = {
         { "data", 0x006FF000u, 0x007B0000u },
         // The game commits its small heap at a fixed address, which heap_next does not follow.
-        { "heap", ALBW_HEAP_BASE, heap_next > ALBW_HEAP_BASE + 0x100000u ? heap_next
-                                                                        : ALBW_HEAP_BASE + 0x100000u },
+        { "heap", ALBW_HEAP_BASE, heap_top > ALBW_HEAP_BASE + 0x100000u ? heap_top
+                                                                       : ALBW_HEAP_BASE + 0x100000u },
         { "linear", ALBW_LINEAR_BASE, linear_next },
     };
     for (int i = 0; i < 3; i++) {
@@ -2976,6 +2977,10 @@ static void svc_body(albw_cpu *c, uint32_t imm) {
                 addr = *next;
                 *next += rounded;
             }
+            // Also where the game names the address itself, which heap_next does not follow.
+            if (addr >= ALBW_HEAP_BASE && addr < ALBW_HEAP_LIMIT && size <= ALBW_HEAP_LIMIT - addr
+                    && addr + size > heap_top)
+                heap_top = addr + size;
             if (log_wanted("svc ControlMemory")) printf("[svc ] ControlMemory(op=%08x addr=%08x size=%08x) -> %08x\n",
                    c->r[0], addr0, size, addr);
             c->r[1] = addr;
