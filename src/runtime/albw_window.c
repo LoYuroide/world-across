@@ -4,6 +4,7 @@
 
 #include "albw_gpu.h"
 #include "albw_kernel.h"
+#include "albw_cpu.h"
 #include "albw_raster.h"
 #include "albw_screen.h"
 #include "albw_upscale.h"
@@ -37,7 +38,7 @@ static SDL_Renderer *renderer;
 static SDL_Texture *tex_top, *tex_bottom;
 static enum layout layout = LAYOUT_STACKED;
 static SDL_FRect rect_top, rect_bottom;
-// With the top screen alone, the bottom one can be laid over it: M, or a click of the left stick.
+// With the top screen alone, the bottom one can be laid over it: M.
 enum overlay { OVERLAY_HIDDEN, OVERLAY_CORNER, OVERLAY_LARGE };
 static enum overlay overlay = OVERLAY_HIDDEN;
 static int logical_w, logical_h;
@@ -1437,11 +1438,67 @@ static void keep_backdrop(void) {
     set_presentation();
 }
 
+// The port's own pause menu, first version: C on the keyboard, or a click of the left stick.
+static int menu_open, menu_was_paused;
+
+// Rupees, from six places found to follow the counter (European card). -1 unless most agree.
+static long read_rupees(void) {
+    static const uint32_t at[6] = { 0x168b5fa8, 0x168b5fc0, 0x1705b0b8,
+                                    0x1706cb18, 0x1706cba8, 0x170c5d00 };
+    uint32_t v[6];
+    if (!albw_mem) return -1;
+    for (int i = 0; i < 6; i++) memcpy(&v[i], albw_mem + at[i], 4);
+    for (int i = 0; i < 6; i++) {
+        int same = 0;
+        for (int j = 0; j < 6; j++) same += v[i] == v[j];
+        if (same >= 4 && v[i] <= 999999u) return (long)v[i];
+    }
+    return -1;
+}
+
+static void menu_draw(void) {
+    int W, H;
+    SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_GetCurrentRenderOutputSize(renderer, &W, &H);
+    // Drawn on a 480 by 270 sheet, stretched to the whole window.
+    SDL_SetRenderScale(renderer, W / 480.0f, H / 270.0f);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 10, 14, 28, 225);
+    SDL_RenderFillRect(renderer, &(SDL_FRect){ 0, 0, 480, 270 });
+    SDL_SetRenderDrawColor(renderer, 36, 46, 78, 255);
+    SDL_RenderFillRect(renderer, &(SDL_FRect){ 120, 80, 240, 90 });
+    SDL_SetRenderDrawColor(renderer, 190, 200, 235, 255);
+    SDL_RenderRect(renderer, &(SDL_FRect){ 120, 80, 240, 90 });
+    SDL_RenderDebugText(renderer, 220, 45, "PAUSA");
+    SDL_RenderDebugText(renderer, 216, 100, "RUPIE");
+    char text[16];
+    long r = read_rupees();
+    if (r < 0) snprintf(text, sizeof text, "?");
+    else snprintf(text, sizeof text, "%ld", r);
+    SDL_SetRenderScale(renderer, W / 160.0f, H / 90.0f);     // the number, three times as large
+    SDL_RenderDebugText(renderer, 80.0f - 4.0f * strlen(text), 41, text);
+    SDL_SetRenderScale(renderer, W / 480.0f, H / 270.0f);
+    SDL_RenderDebugText(renderer, 196, 225, "C: torna al gioco");
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    set_presentation();
+}
+
+static void menu_toggle(void) {
+    menu_open = !menu_open;
+    if (menu_open) {
+        menu_was_paused = paused;
+        paused = 1;
+    } else {
+        paused = menu_was_paused;
+    }
+}
+
 static void show(void) {
     if (tex_top) SDL_UpdateTexture(tex_top, NULL, rgb_top, TOP_W * 3);
     if (tex_bottom) SDL_UpdateTexture(tex_bottom, NULL, rgb_bottom, BOTTOM_W * 3);
     draw_screens();
     draw_ring();
+    if (menu_open && !albw_launcher_visible()) menu_draw();
     if (!albw_launcher_visible() && albw_prompt_visible()) {
         SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
         albw_prompt_draw();
@@ -1544,6 +1601,11 @@ static int handle_events(void) {
                         overlay_paused = !paused;
                         paused = 1;
                     }
+                } else if (e.key.scancode == SDL_SCANCODE_C && !albw_launcher_visible()) {
+                    menu_toggle();
+                } else if (menu_open && !albw_launcher_visible()
+                           && e.key.scancode != SDL_SCANCODE_F11) {
+                    if (e.key.scancode == SDL_SCANCODE_ESCAPE) menu_toggle();
                 } else if (e.key.scancode == SDL_SCANCODE_M && !albw_launcher_visible()) {
                     next_overlay();
                 } else if (e.key.scancode == SDL_SCANCODE_F9 && !albw_launcher_visible()) {
@@ -1560,7 +1622,7 @@ static int handle_events(void) {
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                 if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && pads_wanted
                         && !albw_launcher_visible())
-                    next_overlay();
+                    menu_toggle();
                 break;
             default:
                 break;
