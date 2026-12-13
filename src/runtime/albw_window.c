@@ -37,6 +37,9 @@ static SDL_Renderer *renderer;
 static SDL_Texture *tex_top, *tex_bottom;
 static enum layout layout = LAYOUT_STACKED;
 static SDL_FRect rect_top, rect_bottom;
+// With the top screen alone, the bottom one can be laid over it: M, or a click of the left stick.
+enum overlay { OVERLAY_HIDDEN, OVERLAY_CORNER, OVERLAY_LARGE };
+static enum overlay overlay = OVERLAY_HIDDEN;
 static int logical_w, logical_h;
 
 // AMD FSR 1, when the renderer is SDL's GPU one and the shaders were built: EASU scales each screen
@@ -827,7 +830,12 @@ static void place_screens(void) {
             logical_w = TOP_W;
             logical_h = SCREEN_H;
             rect_top = (SDL_FRect){ 0, 0, TOP_W, SCREEN_H };
-            rect_bottom = (SDL_FRect){ 0, 0, 0, 0 };
+            if (overlay == OVERLAY_CORNER)          // small, bottom right: the map at a glance
+                rect_bottom = (SDL_FRect){ TOP_W - 116, SCREEN_H - 87, 112, 84 };
+            else if (overlay == OVERLAY_LARGE)      // large, centred: items and touch
+                rect_bottom = (SDL_FRect){ (TOP_W - 288) / 2.0f, (SCREEN_H - 216) / 2.0f, 288, 216 };
+            else
+                rect_bottom = (SDL_FRect){ 0, 0, 0, 0 };
             break;
         default:
             logical_w = TOP_W;
@@ -1333,8 +1341,9 @@ static void read_input(void) {
             && lx >= rect_bottom.x && lx < rect_bottom.x + rect_bottom.w
             && ly >= rect_bottom.y && ly < rect_bottom.y + rect_bottom.h) {
         in.touching = 1;
-        in.touch_x = (uint16_t)(lx - rect_bottom.x);
-        in.touch_y = (uint16_t)(ly - rect_bottom.y);
+        // The overlay is not the console's size: back to the touch screen's own pixels.
+        in.touch_x = (uint16_t)((lx - rect_bottom.x) * BOTTOM_W / rect_bottom.w);
+        in.touch_y = (uint16_t)((ly - rect_bottom.y) * SCREEN_H / rect_bottom.h);
     }
     // The launcher has the controls while it is up, and the name field while it is; the game hears
     // nothing.
@@ -1483,6 +1492,12 @@ static void show(void) {
 }
 
 // Events that are not input state: closing, pausing, fullscreen. Returns 0 to quit.
+static void next_overlay(void) {
+    if (layout != LAYOUT_TOP) return;
+    overlay = (enum overlay)((overlay + 1) % 3);
+    place_screens();
+}
+
 static int handle_events(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1526,6 +1541,8 @@ static int handle_events(void) {
                         overlay_paused = !paused;
                         paused = 1;
                     }
+                } else if (e.key.scancode == SDL_SCANCODE_M && !albw_launcher_visible()) {
+                    next_overlay();
                 } else if (e.key.scancode == SDL_SCANCODE_P) {
                     paused = !paused;
                     SDL_SetWindowTitle(window, paused ? "World Across (paused, P to go on)"
@@ -1534,6 +1551,11 @@ static int handle_events(void) {
                     SDL_WindowFlags flags = SDL_GetWindowFlags(window);
                     SDL_SetWindowFullscreen(window, !(flags & SDL_WINDOW_FULLSCREEN));
                 }
+                break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && pads_wanted
+                        && !albw_launcher_visible())
+                    next_overlay();
                 break;
             default:
                 break;
