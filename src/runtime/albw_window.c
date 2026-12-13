@@ -827,13 +827,14 @@ static void place_screens(void) {
             rect_bottom = (SDL_FRect){ TOP_W, 0, BOTTOM_W, SCREEN_H };
             break;
         case LAYOUT_TOP:
+            // 16:9, the whole picture stretched 6.7% sideways so that nothing is cut off.
             logical_w = TOP_W;
-            logical_h = SCREEN_H;
-            rect_top = (SDL_FRect){ 0, 0, TOP_W, SCREEN_H };
+            logical_h = TOP_W * 9 / 16;
+            rect_top = (SDL_FRect){ 0, 0, TOP_W, TOP_W * 9 / 16 };
             if (overlay == OVERLAY_CORNER)          // small, bottom right: the map at a glance
-                rect_bottom = (SDL_FRect){ TOP_W - 116, SCREEN_H - 87, 112, 84 };
+                rect_bottom = (SDL_FRect){ TOP_W - 116, TOP_W * 9 / 16 - 87, 112, 84 };
             else if (overlay == OVERLAY_LARGE)      // large, centred: items and touch
-                rect_bottom = (SDL_FRect){ (TOP_W - 288) / 2.0f, (SCREEN_H - 216) / 2.0f, 288, 216 };
+                rect_bottom = (SDL_FRect){ (TOP_W - 288) / 2.0f, (TOP_W * 9 / 16 - 216) / 2.0f, 288, 216 };
             else
                 rect_bottom = (SDL_FRect){ 0, 0, 0, 0 };
             break;
@@ -1492,6 +1493,8 @@ static void show(void) {
 }
 
 // Events that are not input state: closing, pausing, fullscreen. Returns 0 to quit.
+extern volatile int albw_dump_request;           // albw_kernel.c
+
 static void next_overlay(void) {
     if (layout != LAYOUT_TOP) return;
     overlay = (enum overlay)((overlay + 1) % 3);
@@ -1543,6 +1546,8 @@ static int handle_events(void) {
                     }
                 } else if (e.key.scancode == SDL_SCANCODE_M && !albw_launcher_visible()) {
                     next_overlay();
+                } else if (e.key.scancode == SDL_SCANCODE_F9 && !albw_launcher_visible()) {
+                    albw_dump_request = 1;      // a snapshot of the game's memory, on this PC
                 } else if (e.key.scancode == SDL_SCANCODE_P) {
                     paused = !paused;
                     SDL_SetWindowTitle(window, paused ? "World Across (paused, P to go on)"

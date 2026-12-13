@@ -620,6 +620,8 @@ static void kernel_summary(void) {
 // mem-<frame>-heap.bin from 0x08000000 and mem-<frame>-linear.bin from 0x14000000, each as far as
 // it is in use. For finding where the game keeps a value -- a position, a counter -- by comparing
 // frames whose difference is known.
+volatile int albw_dump_request;                  // set by F9 in the window
+
 static void dump_memory_if_asked(void) {
     static const char *list;
     static int checked;
@@ -627,9 +629,10 @@ static void dump_memory_if_asked(void) {
         checked = 1;
         list = albw_env("ALBW_DUMP_MEM");
     }
-    if (!list) return;
-    int wanted = 0;
-    for (const char *p = list; *p;) {
+    int wanted = albw_dump_request;
+    albw_dump_request = 0;
+    if (!list && !wanted) return;
+    for (const char *p = list; p && *p;) {
         char *end;
         unsigned long f = strtoul(p, &end, 0);
         if (end == p) break;
